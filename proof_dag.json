@@ -1,0 +1,39 @@
+{
+  "theorem": "Nat.add_zero_comm",
+  "nodes": [
+    {
+      "id": "S0",
+      "goals": [
+        {
+          "target": "ExprNode(APP, None, children=2)",
+          "hyps": []
+        }
+      ]
+    },
+    {
+      "id": "S1",
+      "goals": [
+        {
+          "target": "ExprNode(APP, None, children=2)",
+          "hyps": []
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "goals": []
+    }
+  ],
+  "edges": [
+    {
+      "from": "S0",
+      "to": "S1",
+      "tactic": "rw [Nat.add_zero]"
+    },
+    {
+      "from": "S1",
+      "to": "S2",
+      "tactic": "refl"
+    }
+  ]
+}

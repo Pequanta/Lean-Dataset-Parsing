@@ -1,0 +1,14 @@
+{
+  "steps_processed": 30,
+  "unique_expressions": 521,
+  "theorems_covered": [
+    "CategoryTheory.Equivalence.invFunIdAssoc_hom_app",
+    "ENNReal.le_rpow_one_div_iff",
+    "Combinatorics.Line.apply_of_ne_none",
+    "CancelDenoms.cancel_factors_lt",
+    "Batteries.BinomialHeap.Imp.Heap.WF.tail?",
+    "Ideal.span_singleton_eq_span_singleton",
+    "MeasureTheory.OuterMeasure.comap_ofFunction",
+    "IsGroupHom.inv_ker_one'"
+  ]
+}
