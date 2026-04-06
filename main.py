@@ -1,12 +1,25 @@
 import json
 import os
+import sys
 from expr_engine import ExprFactory
 from ast_parser import LeanASTParser
 from proof_dag import ProofDAG, GraphExporter
 
+# Using lean_dojo for robust AST extraction where possible
+try:
+    import lean_dojo
+    from lean_dojo import Theorem, Dojo, LeanGitRepo
+    HAS_LEANDOJO = True
+except ImportError:
+    print("Warning: lean_dojo not installed. Using pure string fallback.")
+    HAS_LEANDOJO = False
 
-def process_dataset(file_path: str, limit: int = 50):
-    print(f"--- Processing Dataset: {file_path} (Limit: {limit}) ---")
+
+def process_and_export_dag(file_path: str, limit: int = 100, output_file: str = "proof_dag.json"):
+    """
+    Processes the dataset and exports a complete interned DAG + step transitions.
+    """
+    print(f"--- Preprocessing Dataset: {file_path} (Limit: {limit}) ---")
     
     if not os.path.exists(file_path):
         print(f"Error: Dataset not found at {file_path}")
@@ -18,63 +31,80 @@ def process_dataset(file_path: str, limit: int = 50):
     factory = ExprFactory()
     parser = LeanASTParser(factory)
     
-    # We'll create a global DAG or per-theorem DAGs.
-    # To show sharing, let's use one factory but multiple DAGs if names differ.
-    dags = {}
-
-    total_string_size = 0
+    proof_steps = []
     
+    # Track nodes for serialization mapping
+    def get_state_indices(state):
+        # A state can have multiple goals, each with hyps and a target
+        indices = []
+        for goal in state["goals"]:
+            goal_indices = {
+                "hyps": [{"name": h["name"], "idx": -1} for h in goal["hyps"]],
+                "target_idx": -1
+            }
+            # We'll fill these after the factory serializes by matching objects? 
+            # No, let's just get the objects now.
+            goal_indices["hyps_nodes"] = [h["type"] for h in goal["hyps"]]
+            goal_indices["target_node"] = goal["target"]
+            indices.append(goal_indices)
+        return indices
+
     for i, item in enumerate(data[:limit]):
-        thm_name = item.get("full_name", "Unknown")
-        if thm_name not in dags:
-            dags[thm_name] = ProofDAG(thm_name)
-        
-        dag = dags[thm_name]
-        
+        thm_name = item.get("full_name", f"Thm_{i}")
         state_str = item.get("state", "")
-        target_state_str = item.get("target_state", "")
+        target_str = item.get("target_state", "")
         tactic = item.get("tactic", "unknown")
         
-        total_string_size += len(state_str) + len(target_state_str)
+        # Parse states into interned objects
+        s_pre = parser.parse_state(state_str)
+        s_post = parser.parse_state(target_str)
         
-        # Parse states
-        s_before = parser.parse_state(state_str)
-        s_after = parser.parse_state(target_state_str)
-        
-        # Add to DAG
-        state_id_before = f"S_{i}_pre"
-        state_id_after = f"S_{i}_post"
-        
-        dag.add_state(state_id_before, s_before["goals"])
-        dag.add_state(state_id_after, s_after["goals"])
-        dag.add_transition(state_id_before, state_id_after, tactic)
+        step_entry = {
+            "theorem": thm_name,
+            "tactic": tactic,
+            "pre_state": get_state_indices(s_pre),
+            "post_state": get_state_indices(s_post)
+        }
+        proof_steps.append(step_entry)
 
-    # Calculate Sharing Stats
-    stats = factory.stats()
-    unique_nodes = stats["total_nodes"]
+    # Now we serialize the global factory cache
+    serialized_nodes = factory.serialize()
     
-    # Heuristic for "naive" size: total characters in strings / 10 (average chars per node)
-    # Or just use the string size as a baseline for "raw" data.
-    print(f"\nProcessed {limit} proof steps.")
-    print(f"Total interned nodes in Global Expression DAG: {unique_nodes}")
+    # Create a mapping from node object to its index for step resolution
+    nodes_list = list(factory.cache.values())
+    node_to_idx = {node: idx for idx, node in enumerate(nodes_list)}
     
-    # Export one of the DAGs as example
-    if dags:
-        first_thm = list(dags.keys())[0]
-        print(f"\nExample DAG for theorem: {first_thm}")
-        print(GraphExporter.to_mermaid(dags[first_thm]))
+    # Finalize the proof steps by replacing node objects with indices
+    for step in proof_steps:
+        for state_key in ["pre_state", "post_state"]:
+            for goal in step[state_key]:
+                # Map hyps
+                for i, hyp_node in enumerate(goal["hyps_nodes"]):
+                    goal["hyps"][i]["idx"] = node_to_idx[hyp_node]
+                # Map target
+                goal["target_idx"] = node_to_idx[goal["target_node"]]
+                # Cleanup temp object references
+                del goal["hyps_nodes"]
+                del goal["target_node"]
 
-    # Save summary
-    summary = {
-        "steps_processed": limit,
-        "unique_expressions": unique_nodes,
-        "theorems_covered": list(dags.keys())
+    # Final Bundle
+    preprocessed_data = {
+        "metadata": {
+            "steps_processed": len(proof_steps),
+            "total_nodes": len(serialized_nodes)
+        },
+        "nodes": serialized_nodes,
+        "proof_steps": proof_steps
     }
-    with open("dataset_analysis.json", "w") as f:
-        json.dump(summary, f, indent=2)
-    print("\nAnalysis saved to dataset_analysis.json")
+
+    # Save to disk
+    with open(output_file, "w") as f:
+        json.dump(preprocessed_data, f, indent=2)
+    
+    print(f"\nPreprocessing Complete!")
+    print(f"Exported {len(proof_steps)} steps and {len(serialized_nodes)} unique nodes to {output_file}")
 
 
 if __name__ == "__main__":
     dataset_path = "/home/quantap/Documents/icog_office/team_projects/mathematics-ai/Parsing-test/datasets/test.json"
-    process_dataset(dataset_path, limit=30)
+    process_and_export_dag(dataset_path, limit=100)
