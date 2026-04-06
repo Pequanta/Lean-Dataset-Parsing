@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proof DAG Visualizer</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js"></script>
+    <script src="https://unpkg.com/feather-icons"></script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --border-color: rgba(148, 163, 184, 0.2);
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --accent-color: #38bdf8;
+            --accent-hover: #0ea5e9;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --glass-blur: blur(12px);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            padding: 1rem 2rem;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: var(--glass-blur);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-weight: 700;
+            font-size: 1.25rem;
+            color: var(--accent-color);
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .btn {
+            background: rgba(56, 189, 248, 0.1);
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn:hover {
+            background: var(--accent-color);
+            color: var(--bg-color);
+        }
+
+        .btn-upload {
+            position: relative;
+            overflow: hidden;
+        }
+
+        #fileInput {
+            position: absolute;
+            top: 0;
+            left: 0;
+            opacity: 0;
+            cursor: pointer;
+            width: 100%;
+            height: 100%;
+        }
+
+        main {
+            flex: 1;
+            position: relative;
+            display: flex;
+        }
+
+        #cy {
+            flex: 1;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Side Panel */
+        .side-panel {
+            width: 350px;
+            background: var(--panel-bg);
+            backdrop-filter: var(--glass-blur);
+            border-left: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .panel-header {
+            padding: 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .panel-content {
+            flex: 1;
+            padding: 1.5rem;
+            overflow-y: auto;
+        }
+
+        .search-box {
+            position: relative;
+            margin-bottom: 1.5rem;
+        }
+
+        .search-box input {
+            width: 100%;
+            background: rgba(15, 23, 42, 0.5);
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+            padding: 0.75rem 1rem 0.75rem 2.5rem;
+            color: var(--text-primary);
+            font-family: inherit;
+        }
+
+        .search-box i {
+            position: absolute;
+            left: 0.75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-secondary);
+            width: 18px;
+            height: 18px;
+        }
+
+        /* Node Details */
+        .detail-item {
+            margin-bottom: 1.5rem;
+        }
+
+        .detail-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        .detail-content {
+            background: rgba(15, 23, 42, 0.4);
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+            padding: 0.75rem;
+            font-family: 'JetBrains Mono', monospace;
+            word-break: break-all;
+            font-size: 0.875rem;
+        }
+
+        .kind-badge {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.25rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            background: var(--accent-color);
+            color: var(--bg-color);
+        }
+
+        /* Dropzone Overlay */
+        #dropzone {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            z-index: 200;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 2rem;
+            backdrop-filter: blur(8px);
+            visibility: hidden;
+            opacity: 0;
+            transition: all 0.3s ease;
+        }
+
+        #dropzone.active {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        .dropzone-icon {
+            width: 80px;
+            height: 80px;
+            color: var(--accent-color);
+            animation: bounce 2s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        /* Loading States */
+        #loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            visibility: hidden;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid var(--border-color);
+            border-top: 4px solid var(--accent-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Legends */
+        .legend {
+            position: absolute;
+            bottom: 2rem;
+            left: 2rem;
+            background: var(--panel-bg);
+            backdrop-filter: var(--glass-blur);
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 1rem;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+        }
+
+        .node-circle {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        /* Node Kind Colors */
+        .color-CONST { background: #38bdf8; }
+        .color-APP { background: #c084fc; }
+        .color-LAM { background: #fb7185; }
+        .color-PI { background: #4ade80; }
+        .color-SORT { background: #fbbf24; }
+        .color-VAR { background: #94a3b8; }
+    </style>
+</head>
+<body>
+
+    <div id="loading"><div class="spinner"></div></div>
+
+    <header>
+        <div class="logo">
+            <i data-feather="share-2"></i>
+            <span>Proof DAG Visualizer</span>
+        </div>
+        <div class="controls">
+            <div id="summaryText" style="margin-right: 1rem; color: var(--text-secondary); font-size: 0.875rem;"></div>
+            <div class="btn btn-upload">
+                <i data-feather="upload"></i>
+                Load proof_dag.json
+                <input type="file" id="fileInput" accept=".json">
+            </div>
+            <button class="btn" onclick="zoomIn()">
+                <i data-feather="plus-circle"></i>
+                Zoom In
+            </button>
+            <button class="btn" onclick="zoomOut()">
+                <i data-feather="minus-circle"></i>
+                Zoom Out
+            </button>
+            <button class="btn" onclick="fitGraph()">
+                <i data-feather="maximize"></i>
+                Fit View
+            </button>
+        </div>
+    </header>
+
+    <main>
+        <div id="cy"></div>
+        
+        <div id="dropzone">
+            <i data-feather="file-text" class="dropzone-icon"></i>
+            <h2>Drop proof_dag.json here</h2>
+            <p style="color: var(--text-secondary)">or click "Load" in the toolbar</p>
+        </div>
+
+        <div class="legend">
+            <div class="legend-item"><div class="node-circle color-CONST"></div> CONST</div>
+            <div class="legend-item"><div class="node-circle color-APP"></div> APP</div>
+            <div class="legend-item"><div class="node-circle color-LAM"></div> LAM</div>
+            <div class="legend-item"><div class="node-circle color-PI"></div> PI</div>
+            <div class="legend-item"><div class="node-circle color-SORT"></div> SORT</div>
+            <div class="legend-item"><div class="node-circle color-VAR"></div> VAR</div>
+        </div>
+
+        <section class="side-panel" id="sidePanel">
+            <div class="panel-header">
+                <h3>Node Explorer</h3>
+            </div>
+            <div class="panel-content">
+                <div class="search-box">
+                    <i data-feather="search"></i>
+                    <input type="text" id="nodeSearch" placeholder="Search by node ID or name...">
+                </div>
+
+                <div id="nodeInfo" style="display: none;">
+                    <div class="detail-item">
+                        <div class="detail-label">Node ID</div>
+                        <div class="detail-content" id="infoId"></div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Kind</div>
+                        <div id="infoKind"></div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Value</div>
+                        <pre class="detail-content" id="infoValue" style="white-space: pre-wrap;"></pre>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Children</div>
+                        <div id="infoChildren" class="detail-content" style="display: flex; flex-wrap: wrap; gap: 0.5rem; background: transparent; border: none; padding: 0;"></div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Metadata</div>
+                        <div class="detail-content" id="infoMetadata"></div>
+                    </div>
+                </div>
+
+                <div id="noSelection" style="text-align: center; color: var(--text-secondary); margin-top: 2rem;">
+                    <i data-feather="info" style="width: 48px; height: 48px; margin-bottom: 1rem; opacity: 0.5;"></i>
+                    <p>Select a node to view its details</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Store global references
+        let cy = null;
+        let originalData = null;
+
+        // Initialize icons
+        feather.replace();
+
+        // Color mapping
+        const kindColors = {
+            'CONST': '#38bdf8',
+            'APP': '#c084fc',
+            'LAM': '#fb7185',
+            'PI': '#4ade80',
+            'SORT': '#fbbf24',
+            'VAR': '#94a3b8'
+        };
+
+        // File loading logic
+        const fileInput = document.getElementById('fileInput');
+        fileInput.addEventListener('change', handleFileSelect);
+
+        const dropzone = document.getElementById('dropzone');
+        window.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('active');
+        });
+        dropzone.addEventListener('dragover', (e) => e.preventDefault());
+        dropzone.addEventListener('dragleave', (e) => {
+            if (e.relatedTarget === null) dropzone.classList.remove('active');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('active');
+            const file = e.dataTransfer.files[0];
+            if (file) readFile(file);
+        });
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) readFile(file);
+        }
+
+        function readFile(file) {
+            document.getElementById('loading').style.visibility = 'visible';
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    initGraph(data);
+                } catch (err) {
+                    alert('Error parsing JSON: ' + err.message);
+                    document.getElementById('loading').style.visibility = 'hidden';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function initGraph(data) {
+            originalData = data;
+            const nodes = data.nodes;
+            const elements = [];
+
+            // Add nodes
+            nodes.forEach((node, index) => {
+                let label = '';
+                if (node.kind === 'CONST' && node.value) {
+                    label = node.value[0];
+                } else {
+                    label = node.kind;
+                }
+                
+                // Limit label length
+                if (label.length > 20) label = label.substring(0, 17) + '...';
+
+                elements.push({
+                    data: {
+                        id: index.toString(),
+                        label: label,
+                        kind: node.kind,
+                        fullValue: node.value,
+                        metadata: node.metadata
+                    }
+                });
+            });
+
+            // Add edges
+            nodes.forEach((node, index) => {
+                if (node.children) {
+                    node.children.forEach(childIndex => {
+                        elements.push({
+                            data: {
+                                id: `e${index}-${childIndex}`,
+                                source: index.toString(),
+                                target: childIndex.toString()
+                            }
+                        });
+                    });
+                }
+            });
+
+            // Update summary
+            document.getElementById('summaryText').innerText = 
+                `${data.metadata.total_nodes} nodes | ${data.metadata.steps_processed} steps`;
+
+            // Initialize Cytoscape
+            if (cy) cy.destroy();
+
+            cy = cytoscape({
+                container: document.getElementById('cy'),
+                elements: elements,
+                style: [
+                    {
+                        selector: 'node',
+                        style: {
+                            'label': 'data(label)',
+                            'color': '#f8fafc',
+                            'font-size': '10px',
+                            'text-valign': 'center',
+                            'text-halign': 'center',
+                            'background-color': (node) => kindColors[node.data('kind')] || '#94a3b8',
+                            'width': '40px',
+                            'height': '40px',
+                            'text-wrap': 'wrap',
+                            'text-max-width': '60px',
+                            'border-width': 2,
+                            'border-color': 'rgba(255,255,255,0.1)',
+                            'font-family': 'Inter'
+                        }
+                    },
+                    {
+                        selector: 'edge',
+                        style: {
+                            'width': 1.5,
+                            'line-color': 'rgba(148, 163, 184, 0.3)',
+                            'target-arrow-color': 'rgba(148, 163, 184, 0.3)',
+                            'target-arrow-shape': 'triangle',
+                            'curve-style': 'bezier',
+                            'arrow-scale': 0.8
+                        }
+                    },
+                    {
+                        selector: 'node:selected',
+                        style: {
+                            'border-width': 4,
+                            'border-color': '#fff',
+                            'background-color': (node) => kindColors[node.data('kind')] || '#94a3b8'
+                        }
+                    }
+                ],
+                layout: {
+                    name: 'dagre',
+                    rankDir: 'TB',
+                    nodeSep: 50,
+                    rankSep: 100
+                }
+            });
+
+            // Event handlers
+            cy.on('select', 'node', (evt) => {
+                showNodeInfo(evt.target.data());
+            });
+
+            cy.on('unselect', 'node', () => {
+                hideNodeInfo();
+            });
+
+            document.getElementById('loading').style.visibility = 'hidden';
+            document.getElementById('dropzone').classList.remove('active');
+        }
+
+        function showNodeInfo(data) {
+            document.getElementById('noSelection').style.display = 'none';
+            document.getElementById('nodeInfo').style.display = 'block';
+
+            document.getElementById('infoId').innerText = `Node #${data.id}`;
+            document.getElementById('infoKind').innerHTML = `<span class="kind-badge" style="background: ${kindColors[data.kind]}">${data.kind}</span>`;
+            document.getElementById('infoValue').innerText = JSON.stringify(data.fullValue, null, 2);
+            document.getElementById('infoMetadata').innerText = JSON.stringify(data.metadata, null, 2);
+
+            // Children links
+            const childrenContainer = document.getElementById('infoChildren');
+            childrenContainer.innerHTML = '';
+            const node = originalData.nodes[parseInt(data.id)];
+            if (node.children && node.children.length > 0) {
+                node.children.forEach(childId => {
+                    const btn = document.createElement('button');
+                    btn.className = 'btn';
+                    btn.style.fontSize = '10px';
+                    btn.style.padding = '0.2rem 0.5rem';
+                    btn.innerText = `#${childId}`;
+                    btn.onclick = () => {
+                        cy.nodes().unselect();
+                        const targetNode = cy.getElementById(childId.toString());
+                        targetNode.select();
+                        cy.center(targetNode);
+                        cy.zoom({ level: 1.5, position: targetNode.position() });
+                    };
+                    childrenContainer.appendChild(btn);
+                });
+            } else {
+                childrenContainer.innerText = 'No children';
+            }
+        }
+
+        function hideNodeInfo() {
+            document.getElementById('noSelection').style.display = 'block';
+            document.getElementById('nodeInfo').style.display = 'none';
+        }
+
+        function fitGraph() {
+            if (cy) cy.fit();
+        }
+
+        function zoomIn() {
+            if (cy) {
+                cy.zoom({
+                    level: cy.zoom() * 1.2,
+                    renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 }
+                });
+            }
+        }
+
+        function zoomOut() {
+            if (cy) {
+                cy.zoom({
+                    level: cy.zoom() / 1.2,
+                    renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 }
+                });
+            }
+        }
+
+        // Search logic
+        document.getElementById('nodeSearch').addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase();
+            if (!cy) return;
+
+            if (query.length < 1) {
+                cy.nodes().removeClass('highlighted');
+                return;
+            }
+
+            cy.nodes().forEach(node => {
+                const id = node.data('id');
+                const label = node.data('label').toLowerCase();
+                if (id === query || label.includes(query)) {
+                    node.addClass('highlighted');
+                    node.style({
+                        'border-width': 4,
+                        'border-color': '#fff',
+                        'width': '50px',
+                        'height': '50px'
+                    });
+                } else {
+                    node.removeClass('highlighted');
+                    node.style({
+                        'border-width': 2,
+                        'border-color': 'rgba(255,255,255,0.1)',
+                        'width': '40px',
+                        'height': '40px'
+                    });
+                }
+            });
+        });
+    </script>
+</body>
+</html>
