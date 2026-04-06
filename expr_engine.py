@@ -94,3 +94,21 @@ class ExprFactory:
         return {
             "total_nodes": len(self.cache)
         }
+
+    def serialize(self) -> List[Dict[str, Any]]:
+        """
+        Exports the entire interned DAG as a flat list of node dictionaries.
+        Children are referenced by their index in the resulting list.
+        """
+        nodes_list = list(self.cache.values())
+        node_to_idx = {node: i for i, node in enumerate(nodes_list)}
+        
+        serialized = []
+        for node in nodes_list:
+            serialized.append({
+                "kind": node.kind.name,
+                "value": node.value,
+                "children": [node_to_idx[child] for child in node.children],
+                "metadata": node.metadata
+            })
+        return serialized
